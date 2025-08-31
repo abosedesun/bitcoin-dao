@@ -290,3 +290,100 @@
     (ok true)
   )
 )
+
+;; Conclude voting with enhanced validation
+(define-public (conclude-voting-process (proposal-id uint))
+  (let ((proposal-data (unwrap! (map-get? governance-proposals proposal-id) ERR_PROPOSAL_NOT_FOUND)))
+    ;; Input validation
+    (asserts! (> proposal-id u0) ERR_INVALID_INPUT)
+    (asserts! (< proposal-id (var-get proposal-counter)) ERR_PROPOSAL_NOT_FOUND)
+
+    ;; State validation
+    (asserts! (is-eq (get current-status proposal-data) STATUS_ACTIVE)
+      ERR_INVALID_PROPOSAL_STATUS
+    )
+    (asserts! (> stacks-block-height (get voting-deadline proposal-data))
+      ERR_VOTING_PERIOD_CLOSED
+    )
+
+    (let (
+        (yes-stx-weight (calculate-affirmative-stx-total proposal-id))
+        (no-stx-weight (calculate-negative-stx-total proposal-id))
+        (participation-quorum (var-get required-participation-quorum))
+      )
+      ;; Validate calculated weights are reasonable
+      (asserts! (>= yes-stx-weight u0) ERR_INVALID_INPUT)
+      (asserts! (>= no-stx-weight u0) ERR_INVALID_INPUT)
+
+      (if (and
+          (>= (+ yes-stx-weight no-stx-weight) participation-quorum)
+          (> yes-stx-weight no-stx-weight)
+        )
+        (begin
+          (asserts! (validate-status-transition STATUS_ACTIVE STATUS_APPROVED)
+            ERR_INVALID_PROPOSAL_STATUS
+          )
+          (map-set governance-proposals proposal-id
+            (merge proposal-data { current-status: STATUS_APPROVED })
+          )
+        )
+        (begin
+          (asserts! (validate-status-transition STATUS_ACTIVE STATUS_REJECTED)
+            ERR_INVALID_PROPOSAL_STATUS
+          )
+          (map-set governance-proposals proposal-id
+            (merge proposal-data { current-status: STATUS_REJECTED })
+          )
+        )
+      )
+    )
+    (ok true)
+  )
+)
+
+;; Execute proposal with enhanced security validation
+(define-public (implement-approved-proposal (proposal-id uint))
+  (let ((proposal-data (unwrap! (map-get? governance-proposals proposal-id) ERR_PROPOSAL_NOT_FOUND)))
+    ;; Input validation
+    (asserts! (> proposal-id u0) ERR_INVALID_INPUT)
+    (asserts! (< proposal-id (var-get proposal-counter)) ERR_PROPOSAL_NOT_FOUND)
+
+    ;; State validation
+    (asserts! (is-eq (get current-status proposal-data) STATUS_APPROVED)
+      ERR_INVALID_PROPOSAL_STATUS
+    )
+    (asserts!
+      (> stacks-block-height
+        (+ (get voting-deadline proposal-data)
+          (get execution-timelock proposal-data)
+        ))
+      ERR_VOTING_PERIOD_CLOSED
+    )
+
+    ;; Validate transition
+    (asserts! (validate-status-transition STATUS_APPROVED STATUS_EXECUTED)
+      ERR_INVALID_PROPOSAL_STATUS
+    )
+
+    (map-set governance-proposals proposal-id
+      (merge proposal-data { current-status: STATUS_EXECUTED })
+    )
+    (ok true)
+  )
+)
+
+;; READ-ONLY QUERY FUNCTIONS
+
+(define-read-only (get-proposal-details (proposal-id uint))
+  (if (and (> proposal-id u0) (< proposal-id (var-get proposal-counter)))
+    (map-get? governance-proposals proposal-id)
+    none
+  )
+)
+
+(define-read-only (get-proposal-extensions (proposal-id uint))
+  (if (and (> proposal-id u0) (< proposal-id (var-get proposal-counter)))
+    (map-get? proposal-extensions proposal-id)
+    none
+  )
+)
