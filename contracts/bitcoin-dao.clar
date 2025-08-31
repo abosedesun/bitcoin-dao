@@ -188,3 +188,105 @@
       voting-deadline: (+ stacks-block-height (var-get democratic-voting-period)),
       execution-timelock: (var-get security-execution-delay),
     })
+
+    ;; Store validated extended metadata
+    (map-insert proposal-extensions new-proposal-id {
+      discussion-forum: discussion-forum,
+      technical-specs: technical-specs,
+      milestone-roadmap: milestone-roadmap,
+    })
+
+    (var-set proposal-counter (+ new-proposal-id u1))
+    (ok new-proposal-id)
+  )
+)
+
+;; Activate proposal with enhanced security checks
+(define-public (activate-community-voting (proposal-id uint))
+  (let ((proposal-data (unwrap! (map-get? governance-proposals proposal-id) ERR_PROPOSAL_NOT_FOUND)))
+    ;; Input validation
+    (asserts! (> proposal-id u0) ERR_INVALID_INPUT)
+    (asserts! (< proposal-id (var-get proposal-counter)) ERR_PROPOSAL_NOT_FOUND)
+
+    ;; Authorization and state validation
+    (asserts! (is-eq (get proposer proposal-data) tx-sender)
+      ERR_INSUFFICIENT_PRIVILEGES
+    )
+    (asserts! (is-eq (get current-status proposal-data) STATUS_DRAFT)
+      ERR_INVALID_PROPOSAL_STATUS
+    )
+
+    ;; Validate transition is legitimate
+    (asserts! (validate-status-transition STATUS_DRAFT STATUS_ACTIVE)
+      ERR_INVALID_PROPOSAL_STATUS
+    )
+
+    (map-set governance-proposals proposal-id
+      (merge proposal-data { current-status: STATUS_ACTIVE })
+    )
+    (ok true)
+  )
+)
+
+;; Cast vote with enhanced input validation and security checks
+(define-public (cast-weighted-vote
+    (proposal-id uint)
+    (support-proposal bool)
+    (stx-voting-power uint)
+  )
+  (let (
+      (proposal-data (unwrap! (map-get? governance-proposals proposal-id) ERR_PROPOSAL_NOT_FOUND))
+      (voter-stx-balance (stx-get-balance tx-sender))
+    )
+    ;; Input validation
+    (asserts! (> proposal-id u0) ERR_INVALID_INPUT)
+    (asserts! (< proposal-id (var-get proposal-counter)) ERR_PROPOSAL_NOT_FOUND)
+    (asserts! (validate-voting-power stx-voting-power voter-stx-balance)
+      ERR_INSUFFICIENT_PRIVILEGES
+    )
+
+    ;; State validation
+    (asserts! (is-eq (get current-status proposal-data) STATUS_ACTIVE)
+      ERR_VOTING_PERIOD_CLOSED
+    )
+    (asserts! (<= stacks-block-height (get voting-deadline proposal-data))
+      ERR_VOTING_PERIOD_CLOSED
+    )
+
+    ;; Prevent double voting
+    (asserts!
+      (is-none (map-get? community-votes {
+        proposal-id: proposal-id,
+        voter: tx-sender,
+      }))
+      ERR_DUPLICATE_VOTE_ATTEMPT
+    )
+
+    ;; Record validated vote
+    (map-set community-votes {
+      proposal-id: proposal-id,
+      voter: tx-sender,
+    } {
+      vote-choice: support-proposal,
+      stx-voting-power: stx-voting-power,
+      vote-timestamp: stacks-block-height,
+    })
+
+    ;; Update proposal tallies safely
+    (if support-proposal
+      (map-set governance-proposals proposal-id
+        (merge proposal-data {
+          affirmative-votes: (+ (get affirmative-votes proposal-data) u1),
+          total-stx-weight: (+ (get total-stx-weight proposal-data) stx-voting-power),
+        })
+      )
+      (map-set governance-proposals proposal-id
+        (merge proposal-data {
+          negative-votes: (+ (get negative-votes proposal-data) u1),
+          total-stx-weight: (+ (get total-stx-weight proposal-data) stx-voting-power),
+        })
+      )
+    )
+    (ok true)
+  )
+)
