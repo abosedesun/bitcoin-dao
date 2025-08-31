@@ -88,3 +88,103 @@
 (define-data-var democratic-voting-period uint u1008)
 (define-data-var security-execution-delay uint u144)
 (define-data-var required-participation-quorum uint u10000000)
+
+;; INPUT VALIDATION HELPER FUNCTIONS
+
+;; Validate string inputs are not empty and within reasonable bounds
+(define-private (validate-string-input
+    (input (string-ascii 500))
+    (min-length uint)
+  )
+  (and
+    (> (len input) u0)
+    (>= (len input) min-length)
+  )
+)
+
+;; Validate funding amounts are within reasonable economic bounds
+(define-private (validate-funding-amount (amount uint))
+  (and
+    (>= amount MIN_FUNDING_REQUEST)
+    (<= amount MAX_FUNDING_REQUEST)
+    (> amount u0)
+  )
+)
+
+;; Validate principal addresses are not the zero address
+(define-private (validate-principal (addr principal))
+  (not (is-eq addr 'SP000000000000000000002Q6VF78))
+)
+
+;; Validate voting power doesn't exceed voter's actual balance
+(define-private (validate-voting-power
+    (power uint)
+    (voter-balance uint)
+  )
+  (and
+    (> power u0)
+    (<= power voter-balance)
+    (<= (* power u100) (* voter-balance MAX_VOTING_POWER_PERCENT))
+  )
+)
+
+;; Validate proposal status transitions are legitimate
+(define-private (validate-status-transition
+    (current-status uint)
+    (new-status uint)
+  )
+  (or
+    (and (is-eq current-status STATUS_DRAFT) (is-eq new-status STATUS_ACTIVE))
+    (and (is-eq current-status STATUS_ACTIVE) (or (is-eq new-status STATUS_APPROVED) (is-eq new-status STATUS_REJECTED)))
+    (and (is-eq current-status STATUS_APPROVED) (is-eq new-status STATUS_EXECUTED))
+  )
+)
+
+;; CORE GOVERNANCE FUNCTIONS WITH INPUT VALIDATION
+
+;; Submit a new proposal with comprehensive input validation
+(define-public (submit-governance-proposal
+    (title (string-ascii 100))
+    (description (string-ascii 500))
+    (requested-funding uint)
+    (beneficiary principal)
+    (category (string-ascii 50))
+    (discussion-forum (string-ascii 200))
+    (technical-specs (string-ascii 200))
+    (milestone-roadmap (string-ascii 300))
+  )
+  (let ((new-proposal-id (var-get proposal-counter)))
+    ;; Comprehensive input validation
+    (asserts! (validate-string-input title MIN_TITLE_LENGTH)
+      ERR_EMPTY_REQUIRED_FIELD
+    )
+    (asserts! (validate-string-input description MIN_DESCRIPTION_LENGTH)
+      ERR_EMPTY_REQUIRED_FIELD
+    )
+    (asserts! (validate-funding-amount requested-funding)
+      ERR_FUNDING_LIMIT_EXCEEDED
+    )
+    (asserts! (validate-principal beneficiary) ERR_INVALID_INPUT)
+    (asserts! (validate-string-input category u3) ERR_EMPTY_REQUIRED_FIELD)
+
+    ;; Verify proposer has sufficient stake
+    (asserts! (>= (stx-get-balance tx-sender) (var-get minimum-proposal-stake))
+      ERR_INSUFFICIENT_PRIVILEGES
+    )
+
+    ;; Create validated proposal record
+    (map-insert governance-proposals new-proposal-id {
+      title: title,
+      description: description,
+      proposer: tx-sender,
+      requested-funding: requested-funding,
+      beneficiary: beneficiary,
+      category: category,
+      current-status: STATUS_DRAFT,
+      affirmative-votes: u0,
+      negative-votes: u0,
+      total-stx-weight: u0,
+      creation-block: stacks-block-height,
+      voting-deadline: (+ stacks-block-height (var-get democratic-voting-period)),
+      execution-timelock: (var-get security-execution-delay),
+    })
