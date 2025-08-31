@@ -478,3 +478,81 @@
   (begin
     ;; Authorization check
     (asserts! (is-eq tx-sender CONTRACT_OWNER) ERR_UNAUTHORIZED_ACCESS)
+
+    ;; Comprehensive input validation for all parameters
+    (asserts!
+      (and
+        (>= new-min-stake u100000) ;; Minimum 0.1 STX
+        (<= new-min-stake u10000000000) ;; Maximum 10,000 STX
+      )
+      ERR_INVALID_INPUT
+    )
+
+    (asserts!
+      (and
+        (>= new-voting-duration u144) ;; Minimum 1 day
+        (<= new-voting-duration u4320) ;; Maximum 30 days
+      )
+      ERR_INVALID_INPUT
+    )
+
+    (asserts!
+      (and
+        (>= new-execution-delay u72) ;; Minimum 12 hours
+        (<= new-execution-delay u1008) ;; Maximum 7 days
+      )
+      ERR_INVALID_INPUT
+    )
+
+    (asserts!
+      (and
+        (>= new-quorum-requirement u1000000) ;; Minimum 1 STX
+        (<= new-quorum-requirement u1000000000000) ;; Maximum 1M STX
+      )
+      ERR_INVALID_INPUT
+    )
+
+    ;; Apply validated parameters
+    (var-set minimum-proposal-stake new-min-stake)
+    (var-set democratic-voting-period new-voting-duration)
+    (var-set security-execution-delay new-execution-delay)
+    (var-set required-participation-quorum new-quorum-requirement)
+    (ok true)
+  )
+)
+
+;; Retrieve current governance configuration
+(define-read-only (get-governance-configuration)
+  (ok {
+    min-stake-required: (var-get minimum-proposal-stake),
+    voting-duration-blocks: (var-get democratic-voting-period),
+    execution-delay-blocks: (var-get security-execution-delay),
+    participation-quorum: (var-get required-participation-quorum),
+  })
+)
+
+;; ADDITIONAL SECURITY FUNCTIONS
+
+;; Emergency pause mechanism for critical security situations
+(define-data-var emergency-pause bool false)
+
+(define-public (toggle-emergency-pause)
+  (begin
+    (asserts! (is-eq tx-sender CONTRACT_OWNER) ERR_UNAUTHORIZED_ACCESS)
+    (var-set emergency-pause (not (var-get emergency-pause)))
+    (ok (var-get emergency-pause))
+  )
+)
+
+(define-read-only (is-contract-paused)
+  (var-get emergency-pause)
+)
+
+;; Validate proposal exists and is accessible
+(define-read-only (proposal-exists (proposal-id uint))
+  (and
+    (> proposal-id u0)
+    (< proposal-id (var-get proposal-counter))
+    (is-some (map-get? governance-proposals proposal-id))
+  )
+)
