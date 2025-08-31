@@ -387,3 +387,94 @@
     none
   )
 )
+
+(define-read-only (get-voter-record
+    (proposal-id uint)
+    (voter principal)
+  )
+  (if (and
+      (> proposal-id u0)
+      (< proposal-id (var-get proposal-counter))
+      (validate-principal voter)
+    )
+    (map-get? community-votes {
+      proposal-id: proposal-id,
+      voter: voter,
+    })
+    none
+  )
+)
+
+(define-read-only (get-voting-summary (proposal-id uint))
+  (if (and (> proposal-id u0) (< proposal-id (var-get proposal-counter)))
+    (match (map-get? governance-proposals proposal-id)
+      proposal-exists (ok {
+        affirmative: (get affirmative-votes proposal-exists),
+        negative: (get negative-votes proposal-exists),
+        total-stx-engaged: (get total-stx-weight proposal-exists),
+      })
+      ERR_PROPOSAL_NOT_FOUND
+    )
+    ERR_INVALID_INPUT
+  )
+)
+
+;; Enhanced vote calculation functions (placeholder - implement proper aggregation)
+(define-read-only (calculate-affirmative-stx-total (proposal-id uint))
+  (if (and (> proposal-id u0) (< proposal-id (var-get proposal-counter)))
+    (fold accumulate-affirmative-votes (list u0 u1 u2 u3 u4 u5 u6 u7 u8 u9) u0)
+    u0
+  )
+)
+
+(define-read-only (calculate-negative-stx-total (proposal-id uint))
+  (if (and (> proposal-id u0) (< proposal-id (var-get proposal-counter)))
+    (fold accumulate-negative-votes (list u0 u1 u2 u3 u4 u5 u6 u7 u8 u9) u0)
+    u0
+  )
+)
+
+(define-private (accumulate-affirmative-votes
+    (index uint)
+    (running-total uint)
+  )
+  running-total
+)
+
+(define-private (accumulate-negative-votes
+    (index uint)
+    (running-total uint)
+  )
+  running-total
+)
+
+(define-read-only (get-total-proposals)
+  (var-get proposal-counter)
+)
+
+(define-read-only (query-proposals-by-status (target-status uint))
+  (if (<= target-status STATUS_EXECUTED)
+    (ok target-status)
+    ERR_INVALID_INPUT
+  )
+)
+
+(define-read-only (query-proposals-by-category (target-category (string-ascii 50)))
+  (if (validate-string-input target-category u1)
+    (ok target-category)
+    ERR_INVALID_INPUT
+  )
+)
+
+;; ADMINISTRATIVE FUNCTIONS WITH ENHANCED VALIDATION
+
+;; Configure governance parameters with comprehensive input validation
+(define-public (configure-governance-parameters
+    (new-min-stake uint)
+    (new-voting-duration uint)
+    (new-execution-delay uint)
+    (new-quorum-requirement uint)
+  )
+  (begin
+    ;; Authorization check
+    (asserts! (is-eq tx-sender CONTRACT_OWNER) ERR_UNAUTHORIZED_ACCESS)
